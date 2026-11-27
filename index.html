@@ -6,14 +6,19 @@
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex,nofollow">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Kelkkamäki">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#14204a">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
 <title>Kelkkamäki</title>
 <!-- Kelkkamäki: layout only. No data, no keys and no addresses are stored in this file: the link from LINE carries them in the #hash (never sent to the host),
-     the data comes from the bot after a Google login. See site/README.md. -->
+     the data comes from the bot after a Google login. See site/README.md in the private repo. -->
 <style>
-:root{--bg:#e8eef9;--card:#fff;--ink:#202124;--sub:#5f6368;--line:#d6e4ff}
-@media(prefers-color-scheme:dark){:root{--bg:#0d1430;--card:#18224a;--ink:#e8eefc;--sub:#9fb0d8;--line:#2a3766}}
+:root{--bg:#e8eef9;--card:#fff;--ink:#202124;--sub:#5f6368;--line:#d6e4ff;--field:#f3f6fc}
+@media(prefers-color-scheme:dark){:root{--bg:#0d1430;--card:#18224a;--ink:#e8eefc;--sub:#9fb0d8;--line:#2a3766;--field:#111a3c}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,"Hiragino Sans","Yu Gothic UI",Meiryo,sans-serif;padding-bottom:calc(24px + env(safe-area-inset-bottom))}
 header{background:linear-gradient(120deg,#14204a,#2d4f95 55%,#2f9a94);color:#fff;text-align:center;padding:calc(22px + env(safe-area-inset-top)) 16px 16px}
@@ -25,78 +30,121 @@ main{max-width:560px;margin:0 auto;padding:12px 16px}
 .card{display:flex;background:var(--card);border-radius:14px;margin:10px 0;overflow:hidden;box-shadow:0 1px 3px rgba(20,32,74,.12)}
 .bar-c{width:5px;flex:none}.in{padding:12px 14px;flex:1;min-width:0}.card h2{margin:0 0 6px;font-size:14px}
 .row{display:flex;gap:10px;margin:3px 0;font-size:14px}.t{font-weight:700;min-width:5.6em;flex:none}.sub{color:var(--sub);font-size:12px}
+.big{font-size:18px;font-weight:700;margin:2px 0 4px}
 .warn{color:#c5221f;font-weight:700}.ok{color:#188038}.bar{height:8px;border-radius:99px;background:var(--line);overflow:hidden;margin:6px 0 2px}.fill{height:100%;border-radius:99px}
 table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:3px 4px;text-align:left}th{color:var(--sub);font-weight:600;font-size:11px}
 svg{display:block;color:var(--sub)}footer{text-align:center;color:var(--sub);font-size:11px;margin:18px 0 4px}
 .msg{text-align:center;padding:28px 8px}.msg p{margin:6px 0}#gbtn{display:flex;justify-content:center;margin:14px 0}
 button.link{font:inherit;color:var(--sub);background:none;border:0;text-decoration:underline;cursor:pointer;font-size:12px}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}
+.cbtn,form.ctl button{font:inherit;font-size:13px;border:0;border-radius:99px;padding:7px 14px;background:#2d4f95;color:#fff;cursor:pointer}
+form.ctl{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0;padding-top:8px;border-top:1px solid var(--line)}
+form.ctl input,form.ctl select{font:inherit;font-size:14px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--field);color:var(--ink);min-width:0;flex:1 1 7em}
+.toast{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);max-width:92%;background:#14204a;color:#fff;padding:10px 14px;border-radius:12px;font-size:13px;white-space:pre-line;box-shadow:0 4px 14px rgba(0,0,0,.3)}
+.old{background:#fff3cd;color:#6b4e00;border-radius:10px;padding:6px 10px;font-size:12px;text-align:center;margin:6px 0}
 </style>
 </head>
 <body>
-<header><h1>❄ Kelkkamäki</h1><p id="sub">…</p><nav id="nav" hidden><button data-t="today" class="on">今日</button><button data-t="stats">統計</button></nav></header>
+<header><h1>❄ Kelkkamäki</h1><p id="sub">…</p><nav id="nav" hidden><button data-t="today" class="on">今日</button><button data-t="stats">統計</button><button data-t="control">操作</button></nav></header>
 <main id="main"><div class="msg"><p>読み込み中…</p></div></main>
 <footer>❄ kelkka <button class="link" id="refresh" hidden>更新</button> <button class="link" id="signout" hidden>ログアウト</button></footer>
 <script>
 (function () {
   'use strict';
-  var LS = 'kelkkamaki.conf', TS = 'kelkkamaki.token', conf = null, token = '', tab = 'today', data = null, gisReady = false;
+  var LS = 'kelkkamaki.conf', TS = 'kelkkamaki.token', LAST = 'kelkkamaki.last', conf = null, token = '', tab = 'today', data = null, gisReady = false, stale = false;
   var $ = function (id) { return document.getElementById(id); };
+  function store(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} }
 
   // link from LINE: #api=<web app address>&k=<private key>&cid=<Google client id>; saved so a home-screen launch without the #hash still works
   function readConf() {
     var h = location.hash.replace(/^#/, ''), p = {};
     h.split('&').forEach(function (kv) { var i = kv.indexOf('='); if (i > 0) p[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1)); });
-    if (p.api && p.k && p.cid) { try { localStorage.setItem(LS, JSON.stringify(p)); } catch (e) {} return p; }
+    if (p.api && p.k && p.cid) { store(LS, JSON.stringify(p)); return p; }
     try { return JSON.parse(localStorage.getItem(LS) || 'null'); } catch (e) { return null; }
   }
   function show(html) { $('main').innerHTML = html; }
   function msg(lines) { show('<div class="msg">' + lines.map(function (l) { return '<p>' + l + '</p>'; }).join('') + '</div>'); }
-  function setBusy(on) { $('sub').textContent = on ? '読み込み中…' : ($('sub').dataset.t || ''); }
+  function toast(text) { var t = document.createElement('div'); t.className = 'toast'; t.textContent = text; document.body.appendChild(t); setTimeout(function () { t.remove(); }, 4500); }
+  function chrome(on) { $('nav').hidden = !on; $('refresh').hidden = !on; $('signout').hidden = !on; }
 
   function loginUi(note) {
-    $('nav').hidden = true; $('refresh').hidden = true; $('signout').hidden = true;
+    chrome(false);
     show('<div class="msg"><p>' + (note || 'Googleでログインしてください') + '</p><p class="sub">自分のGoogleアカウントだけが見られます</p><div id="gbtn"></div></div>');
     if (!gisReady) return;
     google.accounts.id.renderButton($('gbtn'), { theme: 'filled_blue', size: 'large', text: 'signin_with', locale: 'ja', shape: 'pill' });
     google.accounts.id.prompt();
   }
   function onCred(r) { token = r.credential || ''; try { sessionStorage.setItem(TS, token); } catch (e) {} load(); }
+  function dropToken() { token = ''; try { sessionStorage.removeItem(TS); } catch (e) {} }
 
   function render() {
     if (!data || !data.ok) return;
     var part = data[tab] || data.today;
-    $('sub').dataset.t = part.title; $('sub').textContent = part.title;
-    show(part.body);
-    $('nav').hidden = false; $('refresh').hidden = false; $('signout').hidden = false;
+    $('sub').textContent = part.title;
+    show((stale ? '<div class="old">前回のデータを表示しています（' + new Date(data.ts).toLocaleString('ja-JP') + '）</div>' : '') + part.body);
+    chrome(true);
     Array.prototype.forEach.call($('nav').querySelectorAll('button'), function (b) { b.className = b.dataset.t === tab ? 'on' : ''; });
+  }
+  function post(action, body) {
+    return fetch(conf.api + '?action=' + action, { method: 'POST', body: JSON.stringify(body), credentials: 'omit', redirect: 'follow' }).then(function (r) { return r.json(); });
+  }
+  function handleErr(j) {
+    if (j.e === 'login') { dropToken(); loginUi('ログインの有効期限が切れました'); }
+    else if (j.e === 'key') { store(LAST, null); msg(['このリンクは古くなりました', '<span class="sub">LINEで「ページ」と送ると新しいリンクが出ます</span>']); }
+    else if (j.e === 'account') { dropToken(); store(LAST, null); loginUi('このGoogleアカウントでは見られません。別のアカウントを選んでください'); }
+    else if (j.e === 'setup') msg(['ボット側の設定がまだです', '<span class="sub">GOOGLE_CLIENT_ID を設定してください</span>']);
+    else return false;
+    return true;
   }
   function load() {
     if (!conf) return;
     if (!token) { loginUi(); return; }
-    setBusy(true);
-    fetch(conf.api + '?action=pagedata', { method: 'POST', body: JSON.stringify({ k: conf.k, t: token }), credentials: 'omit', redirect: 'follow' })
-      .then(function (r) { return r.json(); })
-      .then(function (j) {
-        setBusy(false);
-        if (j.ok) { data = j; render(); return; }
-        if (j.e === 'login') { token = ''; try { sessionStorage.removeItem(TS); } catch (e) {} loginUi('ログインの有効期限が切れました'); }
-        else if (j.e === 'key') msg(['このリンクは古くなりました', '<span class="sub">LINEで「ページ」と送ると新しいリンクが出ます</span>']);
-        else if (j.e === 'account') { token = ''; try { sessionStorage.removeItem(TS); } catch (e) {} loginUi('このGoogleアカウントでは見られません。別のアカウントを選んでください'); }
-        else if (j.e === 'setup') msg(['ボット側の設定がまだです', '<span class="sub">GOOGLE_CLIENT_ID を設定してください</span>']);
-        else msg(['読み込めませんでした', '<span class="sub">少し待ってからもう一度</span>']);
-      })
-      .catch(function () { setBusy(false); msg(['読み込めませんでした', '<span class="sub">ネットワークを確認して「更新」</span>']); });
+    $('sub').textContent = '読み込み中…';
+    post('pagedata', { k: conf.k, t: token }).then(function (j) {
+      if (j.ok) { data = j; stale = false; store(LAST, JSON.stringify(j)); render(); return; }
+      if (!handleErr(j)) msg(['読み込めませんでした', '<span class="sub">少し待ってからもう一度</span>']);
+    }).catch(function () {
+      var last = null; try { last = JSON.parse(localStorage.getItem(LAST) || 'null'); } catch (e) {}
+      if (last && last.ok) { data = last; stale = true; render(); } else msg(['読み込めませんでした', '<span class="sub">ネットワークを確認して「更新」</span>']);
+    });
   }
-
+  // 操作: run a whitelisted command like a LINE message
+  function md(v) { var p = String(v).split('-'); return Number(p[1]) + '/' + Number(p[2]); }
+  function ymd(v) { var p = String(v).split('-'); return p[0] + '/' + Number(p[1]) + '/' + Number(p[2]); }
+  function act(cmd) {
+    if (!token) { loginUi(); return; }
+    toast('送信中…');
+    post('pageaction', { k: conf.k, t: token, c: cmd }).then(function (j) {
+      if (j.ok) { toast(j.text || '受け付けました'); if (j.relogin) { store(LAST, null); store(LS, null); msg(['リンクを作り直しました', '<span class="sub">LINEで「ページ」と送って開き直してください</span>']); chrome(false); } else setTimeout(load, 1500); return; }
+      if (j.e === 'cmd') toast('この操作はできません'); else if (!handleErr(j)) toast('うまくいきませんでした');
+    }).catch(function () { toast('送れませんでした（ネットワーク）'); });
+  }
+  $('main').addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('button.cbtn');
+    if (!b) return;
+    if (b.dataset.confirm && !window.confirm(b.dataset.confirm)) return;
+    act(b.dataset.cmd);
+  });
+  $('main').addEventListener('submit', function (e) {
+    var f = e.target; if (!f.dataset || !f.dataset.tpl) return;
+    e.preventDefault();
+    var cmd = f.dataset.tpl.replace(/\{(\w+)\}/g, function (m, n) {
+      var el = f.elements[n]; if (!el) return '';
+      var v = String(el.value || '').trim();
+      if (el.type === 'date' && v) return n === 'yd' ? ymd(v) : md(v);
+      return v;
+    }).replace(/\s+/g, ' ').trim();
+    act(cmd);
+  });
   $('nav').addEventListener('click', function (e) { var t = e.target && e.target.dataset && e.target.dataset.t; if (t) { tab = t; render(); } });
   $('refresh').addEventListener('click', load);
   $('signout').addEventListener('click', function () {
-    token = ''; data = null; try { sessionStorage.removeItem(TS); localStorage.removeItem(LS); } catch (e) {}
+    dropToken(); data = null; store(LS, null); store(LAST, null);
     if (window.google && google.accounts) google.accounts.id.disableAutoSelect();
-    msg(['ログアウトしました', '<span class="sub">LINEの「ページ」のリンクからまた開けます</span>']); $('nav').hidden = true; $('refresh').hidden = true; $('signout').hidden = true;
+    msg(['ログアウトしました', '<span class="sub">LINEの「ページ」のリンクからまた開けます</span>']); chrome(false);
   });
-  document.addEventListener('visibilitychange', function () { if (!document.hidden && data) load(); });
-  setInterval(function () { if (!document.hidden && data) load(); }, 5 * 60 * 1000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && data && tab !== 'control') load(); });
+  setInterval(function () { if (!document.hidden && data && tab !== 'control') load(); }, 5 * 60 * 1000);
 
   conf = readConf();
   if (!conf) { msg(['リンクが必要です', '<span class="sub">LINEで「ページ」と送ると出るリンクから開いてください</span>']); return; }
@@ -108,7 +156,10 @@ button.link{font:inherit;color:var(--sub);background:none;border:0;text-decorati
     google.accounts.id.initialize({ client_id: conf.cid, callback: onCred, auto_select: true, cancel_on_tap_outside: false });
     if (token) load(); else loginUi();
   };
-  s.onerror = function () { msg(['Googleのログインを読み込めませんでした', '<span class="sub">ネットワークを確認してください</span>']); };
+  s.onerror = function () {
+    var last = null; try { last = JSON.parse(localStorage.getItem(LAST) || 'null'); } catch (e) {}
+    if (last && last.ok) { data = last; stale = true; render(); } else msg(['Googleのログインを読み込めませんでした', '<span class="sub">ネットワークを確認してください</span>']);
+  };
   document.head.appendChild(s);
 })();
 </script>
