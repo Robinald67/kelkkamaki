@@ -53,7 +53,7 @@ form.ctl input,form.ctl select{font:inherit;font-size:14px;padding:6px 8px;borde
 <script>
 (function () {
   'use strict';
-  var LS = 'kelkkamaki.conf', TS = 'kelkkamaki.token', LAST = 'kelkkamaki.last', conf = null, token = '', tab = 'today', data = null, gisReady = false, stale = false;
+  var LS = 'kelkkamaki.conf', TS = 'kelkkamaki.token', SS = 'kelkkamaki.sess', LAST = 'kelkkamaki.last', conf = null, token = '', tab = 'today', data = null, gisReady = false, stale = false;
   var $ = function (id) { return document.getElementById(id); };
   function store(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} }
 
@@ -93,6 +93,10 @@ form.ctl input,form.ctl select{font:inherit;font-size:14px;padding:6px 8px;borde
   }
   function onCred(r) { token = r.credential || ''; try { sessionStorage.setItem(TS, token); } catch (e) {} load(); }
   function dropToken() { token = ''; try { sessionStorage.removeItem(TS); } catch (e) {} }
+  // device session: the bot gives a 30-day token after one Google login; kept only here, never in the cached data (LAST)
+  function getSess() { try { return localStorage.getItem(SS) || ''; } catch (e) { return ''; } }
+  function dropSess() { store(SS, null); }
+  function keepSess(j) { if (j && j.s) { store(SS, String(j.s)); delete j.s; } }
 
   function render() {
     if (!data || !data.ok) return;
@@ -106,19 +110,19 @@ form.ctl input,form.ctl select{font:inherit;font-size:14px;padding:6px 8px;borde
     return fetch(conf.api + '?action=' + action, { method: 'POST', body: JSON.stringify(body), credentials: 'omit', redirect: 'follow' }).then(function (r) { return r.json(); });
   }
   function handleErr(j) {
-    if (j.e === 'login') { dropToken(); loginUi('ログインの有効期限が切れました'); }
-    else if (j.e === 'key') { store(LAST, null); store(LS, null); conf = null; dropToken(); needLink('このリンクは古くなりました。LINEで「ページ」と送ると出る新しいリンクを貼ってください'); }   // N1: after 「ページ リセット」 the paste box must come back
-    else if (j.e === 'account') { dropToken(); store(LAST, null); loginUi('このGoogleアカウントでは見られません。別のアカウントを選んでください'); }
+    if (j.e === 'login') { dropToken(); dropSess(); loginUi('ログインの有効期限が切れました'); }
+    else if (j.e === 'key') { store(LAST, null); store(LS, null); conf = null; dropToken(); dropSess(); needLink('このリンクは古くなりました。LINEで「ページ」と送ると出る新しいリンクを貼ってください'); }   // N1: after 「ページ リセット」 the paste box must come back
+    else if (j.e === 'account') { dropToken(); dropSess(); store(LAST, null); loginUi('このGoogleアカウントでは見られません。別のアカウントを選んでください'); }
     else if (j.e === 'setup') msg(['ボット側の設定がまだです', '<span class="sub">GOOGLE_CLIENT_ID を設定してください</span>']);
     else return false;
     return true;
   }
   function load() {
     if (!conf) return;
-    if (!token) { loginUi(); return; }
+    if (!token && !getSess()) { loginUi(); return; }
     $('sub').textContent = '読み込み中…';
-    post('pagedata', { k: conf.k, t: token }).then(function (j) {
-      if (j.ok) { data = j; stale = false; store(LAST, JSON.stringify(j)); render(); return; }
+    post('pagedata', { k: conf.k, t: token, s: getSess() }).then(function (j) {
+      if (j.ok) { keepSess(j); data = j; stale = false; store(LAST, JSON.stringify(j)); render(); return; }
       if (!handleErr(j)) msg(['読み込めませんでした', '<span class="sub">少し待ってからもう一度</span>']);
     }).catch(function () {
       var last = null; try { last = JSON.parse(localStorage.getItem(LAST) || 'null'); } catch (e) {}
@@ -129,10 +133,10 @@ form.ctl input,form.ctl select{font:inherit;font-size:14px;padding:6px 8px;borde
   function md(v) { var p = String(v).split('-'); return Number(p[1]) + '/' + Number(p[2]); }
   function ymd(v) { var p = String(v).split('-'); return p[0] + '/' + Number(p[1]) + '/' + Number(p[2]); }
   function act(cmd) {
-    if (!token) { loginUi(); return; }
+    if (!token && !getSess()) { loginUi(); return; }
     toast('送信中…');
-    post('pageaction', { k: conf.k, t: token, c: cmd }).then(function (j) {
-      if (j.ok) { toast(j.text || '受け付けました'); if (j.relogin) { store(LAST, null); store(LS, null); msg(['リンクを作り直しました', '<span class="sub">LINEで「ページ」と送って開き直してください</span>']); chrome(false); } else setTimeout(load, 1500); return; }
+    post('pageaction', { k: conf.k, t: token, s: getSess(), c: cmd }).then(function (j) {
+      if (j.ok) { toast(j.text || '受け付けました'); if (j.relogin) { store(LAST, null); store(LS, null); dropSess(); msg(['リンクを作り直しました', '<span class="sub">LINEで「ページ」と送って開き直してください</span>']); chrome(false); } else setTimeout(load, 1500); return; }
       if (j.e === 'cmd') toast('この操作はできません'); else if (!handleErr(j)) toast('うまくいきませんでした');
     }).catch(function () { toast('送れませんでした（ネットワーク）'); });
   }
@@ -156,7 +160,7 @@ form.ctl input,form.ctl select{font:inherit;font-size:14px;padding:6px 8px;borde
   $('nav').addEventListener('click', function (e) { var t = e.target && e.target.dataset && e.target.dataset.t; if (t) { tab = t; render(); } });
   $('refresh').addEventListener('click', load);
   $('signout').addEventListener('click', function () {
-    dropToken(); data = null; store(LS, null); store(LAST, null);
+    dropToken(); dropSess(); data = null; store(LS, null); store(LAST, null);
     if (window.google && google.accounts) google.accounts.id.disableAutoSelect();
     msg(['ログアウトしました', '<span class="sub">LINEの「ページ」のリンクからまた開けます</span>']); chrome(false);
   });
@@ -178,13 +182,13 @@ form.ctl input,form.ctl select{font:inherit;font-size:14px;padding:6px 8px;borde
   }
   function boot() {
     try { token = sessionStorage.getItem(TS) || ''; } catch (e) { token = ''; }
-    if (gisReady) { google.accounts.id.initialize({ client_id: conf.cid, callback: onCred, auto_select: true, cancel_on_tap_outside: false }); if (token) load(); else loginUi(); return; }
+    if (gisReady) { google.accounts.id.initialize({ client_id: conf.cid, callback: onCred, auto_select: true, cancel_on_tap_outside: false }); if (token || getSess()) load(); else loginUi(); return; }
     var s = document.createElement('script');
     s.src = 'https://accounts.google.com/gsi/client'; s.async = true; s.defer = true;
     s.onload = function () {
       gisReady = true;
       google.accounts.id.initialize({ client_id: conf.cid, callback: onCred, auto_select: true, cancel_on_tap_outside: false });
-      if (token) load(); else loginUi();
+      if (token || getSess()) load(); else loginUi();
     };
     s.onerror = function () {
       var last = null; try { last = JSON.parse(localStorage.getItem(LAST) || 'null'); } catch (e) {}
