@@ -167,6 +167,8 @@ form.ctl input,form.ctl select{font:inherit;font-size:14px;padding:6px 8px;borde
     if (last && last.ok) { data = last; stale = true; render(); } else msg(['Googleのログインを読み込めませんでした', '<span class="sub">ネットワークを確認してください</span>']);
   };
   document.head.appendChild(s);
+  // A41: offline launch from the home screen (sw.js caches this page's own files only)
+  try { if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {}); } catch (e) {}
 })();
 </script>
 </body>
