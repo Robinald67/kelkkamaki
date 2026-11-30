@@ -61,11 +61,18 @@ form.ctl input,form.ctl select{font:inherit;font-size:14px;padding:6px 8px;borde
   function parseConf(h) {
     var p = {};
     String(h || '').replace(/^#/, '').split('&').forEach(function (kv) { var i = kv.indexOf('='); if (i > 0) { try { p[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1)); } catch (e) {} } });
-    return p.api && p.k && p.cid && apiOk(p.api) ? p : null;
+    // N4: the key and the client id have a fixed shape: a whole pasted LINE message (spaces, Japanese text) is refused
+    return p.api && p.k && p.cid && apiOk(p.api) && /^[\w-]{16,128}$/.test(p.k) && /^[\w-]+\.apps\.googleusercontent\.com$/.test(p.cid) ? p : null;
+  }
+  // N7: a link that names ANOTHER bot address than the saved one must be confirmed before it replaces the saved link
+  function keepOrAsk(p) {
+    var c = null; try { c = JSON.parse(localStorage.getItem(LS) || 'null'); } catch (e) {}
+    if (c && c.api && c.api !== p.api && !window.confirm('保存してあるリンクとは別のボットのアドレスです。入れ替えますか？')) return c;
+    return p;
   }
   function readConf() {
     var p = parseConf(location.hash);
-    if (p) { store(LS, JSON.stringify(p)); return p; }
+    if (p) { p = keepOrAsk(p); store(LS, JSON.stringify(p)); return p; }
     try { var c = JSON.parse(localStorage.getItem(LS) || 'null'); return c && apiOk(c.api) ? c : null; } catch (e) { return null; }
   }
   // A78: only a Google Apps Script web app address is accepted (a crafted link must not send the key elsewhere)
@@ -100,7 +107,7 @@ form.ctl input,form.ctl select{font:inherit;font-size:14px;padding:6px 8px;borde
   }
   function handleErr(j) {
     if (j.e === 'login') { dropToken(); loginUi('ログインの有効期限が切れました'); }
-    else if (j.e === 'key') { store(LAST, null); msg(['このリンクは古くなりました', '<span class="sub">LINEで「ページ」と送ると新しいリンクが出ます</span>']); }
+    else if (j.e === 'key') { store(LAST, null); store(LS, null); conf = null; dropToken(); needLink('このリンクは古くなりました。LINEで「ページ」と送ると出る新しいリンクを貼ってください'); }   // N1: after 「ページ リセット」 the paste box must come back
     else if (j.e === 'account') { dropToken(); store(LAST, null); loginUi('このGoogleアカウントでは見られません。別のアカウントを選んでください'); }
     else if (j.e === 'setup') msg(['ボット側の設定がまだです', '<span class="sub">GOOGLE_CLIENT_ID を設定してください</span>']);
     else return false;
