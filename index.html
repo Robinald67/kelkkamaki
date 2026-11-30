@@ -61,8 +61,12 @@ form.ctl input,form.ctl select{font:inherit;font-size:14px;padding:6px 8px;borde
   function readConf() {
     var h = location.hash.replace(/^#/, ''), p = {};
     h.split('&').forEach(function (kv) { var i = kv.indexOf('='); if (i > 0) p[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1)); });
-    if (p.api && p.k && p.cid) { store(LS, JSON.stringify(p)); return p; }
-    try { return JSON.parse(localStorage.getItem(LS) || 'null'); } catch (e) { return null; }
+    if (p.api && p.k && p.cid && apiOk(p.api)) { store(LS, JSON.stringify(p)); return p; }
+    try { var c = JSON.parse(localStorage.getItem(LS) || 'null'); return c && apiOk(c.api) ? c : null; } catch (e) { return null; }
+  }
+  // A78: only a Google Apps Script web app address is accepted (a crafted link must not send the key elsewhere)
+  function apiOk(u) {
+    try { var x = new URL(String(u)); return x.protocol === 'https:' && (x.hostname === 'script.google.com' || x.hostname === 'script.googleusercontent.com'); } catch (e) { return false; }
   }
   function show(html) { $('main').innerHTML = html; }
   function msg(lines) { show('<div class="msg">' + lines.map(function (l) { return '<p>' + l + '</p>'; }).join('') + '</div>'); }
