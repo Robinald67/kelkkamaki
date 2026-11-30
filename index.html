@@ -58,10 +58,14 @@ form.ctl input,form.ctl select{font:inherit;font-size:14px;padding:6px 8px;borde
   function store(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} }
 
   // link from LINE: #api=<web app address>&k=<private key>&cid=<Google client id>; saved so a home-screen launch without the #hash still works
+  function parseConf(h) {
+    var p = {};
+    String(h || '').replace(/^#/, '').split('&').forEach(function (kv) { var i = kv.indexOf('='); if (i > 0) { try { p[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1)); } catch (e) {} } });
+    return p.api && p.k && p.cid && apiOk(p.api) ? p : null;
+  }
   function readConf() {
-    var h = location.hash.replace(/^#/, ''), p = {};
-    h.split('&').forEach(function (kv) { var i = kv.indexOf('='); if (i > 0) p[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1)); });
-    if (p.api && p.k && p.cid && apiOk(p.api)) { store(LS, JSON.stringify(p)); return p; }
+    var p = parseConf(location.hash);
+    if (p) { store(LS, JSON.stringify(p)); return p; }
     try { var c = JSON.parse(localStorage.getItem(LS) || 'null'); return c && apiOk(c.api) ? c : null; } catch (e) { return null; }
   }
   // A78: only a Google Apps Script web app address is accepted (a crafted link must not send the key elsewhere)
@@ -152,21 +156,37 @@ form.ctl input,form.ctl select{font:inherit;font-size:14px;padding:6px 8px;borde
   document.addEventListener('visibilitychange', function () { if (!document.hidden && data && tab !== 'control') load(); });
   setInterval(function () { if (!document.hidden && data && tab !== 'control') load(); }, 5 * 60 * 1000);
 
+  // A75: a home-screen app on iPhone has its own empty storage (the link saved in Safari is not there): paste the link from LINE once
+  function needLink(note) {
+    chrome(false);
+    show('<div class="msg"><p>リンクが必要です</p><p class="sub">LINEで「ページ」と送ると出るリンクをコピーして、ここに貼り付けてください（最初の1回だけ）</p>' +
+      '<form class="ctl" id="pform"><input id="plink" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://…#api=…"><button type="submit">保存</button></form>' +
+      (note ? '<p class="warn">' + note + '</p>' : '') + '</div>');
+    $('pform').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var v = String($('plink').value || '').trim(), i = v.indexOf('#'), p = parseConf(i >= 0 ? v.slice(i) : '');
+      if (!p) { needLink('このリンクは使えません。LINEの「ページ」のリンクをそのまま貼ってください'); return; }
+      store(LS, JSON.stringify(p)); conf = p; boot();
+    });
+  }
+  function boot() {
+    try { token = sessionStorage.getItem(TS) || ''; } catch (e) { token = ''; }
+    if (gisReady) { google.accounts.id.initialize({ client_id: conf.cid, callback: onCred, auto_select: true, cancel_on_tap_outside: false }); if (token) load(); else loginUi(); return; }
+    var s = document.createElement('script');
+    s.src = 'https://accounts.google.com/gsi/client'; s.async = true; s.defer = true;
+    s.onload = function () {
+      gisReady = true;
+      google.accounts.id.initialize({ client_id: conf.cid, callback: onCred, auto_select: true, cancel_on_tap_outside: false });
+      if (token) load(); else loginUi();
+    };
+    s.onerror = function () {
+      var last = null; try { last = JSON.parse(localStorage.getItem(LAST) || 'null'); } catch (e) {}
+      if (last && last.ok) { data = last; stale = true; render(); } else msg(['Googleのログインを読み込めませんでした', '<span class="sub">ネットワークを確認してください</span>']);
+    };
+    document.head.appendChild(s);
+  }
   conf = readConf();
-  if (!conf) { msg(['リンクが必要です', '<span class="sub">LINEで「ページ」と送ると出るリンクから開いてください</span>']); return; }
-  try { token = sessionStorage.getItem(TS) || ''; } catch (e) { token = ''; }
-  var s = document.createElement('script');
-  s.src = 'https://accounts.google.com/gsi/client'; s.async = true; s.defer = true;
-  s.onload = function () {
-    gisReady = true;
-    google.accounts.id.initialize({ client_id: conf.cid, callback: onCred, auto_select: true, cancel_on_tap_outside: false });
-    if (token) load(); else loginUi();
-  };
-  s.onerror = function () {
-    var last = null; try { last = JSON.parse(localStorage.getItem(LAST) || 'null'); } catch (e) {}
-    if (last && last.ok) { data = last; stale = true; render(); } else msg(['Googleのログインを読み込めませんでした', '<span class="sub">ネットワークを確認してください</span>']);
-  };
-  document.head.appendChild(s);
+  if (conf) boot(); else needLink();
   // A41: offline launch from the home screen (sw.js caches this page's own files only)
   try { if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {}); } catch (e) {}
 })();
