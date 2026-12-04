@@ -49,6 +49,16 @@ form.prefs li.lock{opacity:.5}
 form.prefs .mv{display:flex;gap:4px;margin-left:auto}
 form.prefs button{font:inherit;font-size:14px;min-height:40px;min-width:40px;border:0;border-radius:99px;padding:6px 14px;background:#2d4f95;color:#fff;cursor:pointer;margin:4px 6px 4px 0}
 form.prefs button.mvb,form.prefs button.prefreset{background:var(--field);color:var(--ink);border:1px solid var(--line)}
+form.prefs button.prevb{min-height:40px;background:#2d4f95;color:#fff}
+form.prefs button.prevb:disabled{opacity:.5;cursor:default}
+.prevout{margin:6px 0;border-radius:12px;overflow-x:auto;max-width:100%;background:var(--field);font-size:13px}
+.prevout:empty{display:none}
+.prevout .sub{padding:8px 10px}
+.pvnote{margin:6px 0;padding:8px 10px;border-radius:10px;background:rgba(255,255,255,.08);font-size:13px}
+.pvcard{box-sizing:border-box;max-width:100%;min-width:0;overflow-wrap:anywhere;margin:6px 0;border-radius:12px;overflow:hidden}
+.pvtext{white-space:pre-wrap;overflow-wrap:anywhere}
+.pvmeter{padding:6px 10px;font-size:12px}
+.pvwarn{color:#d33;font-size:13px;margin:4px 0}
 form.ctl input,form.ctl select{font:inherit;font-size:14px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--field);color:var(--ink);min-width:0;flex:1 1 7em}
 .toast{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);max-width:92%;background:#14204a;color:#fff;padding:10px 14px;border-radius:12px;font-size:13px;white-space:pre-line;box-shadow:0 4px 14px rgba(0,0,0,.3)}
 .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;text-align:center}
@@ -206,6 +216,59 @@ form.ctl input,form.ctl select{font:inherit;font-size:14px;padding:6px 8px;borde
     if (!nb || !nb.classList.contains('sec') || nb.classList.contains('fixed') || nb.classList.contains('lock') || !nb.dataset.id) return;
     if (li.classList.contains('fixed') || li.classList.contains('lock')) return;
     if (d < 0) li.parentNode.insertBefore(li, nb); else li.parentNode.insertBefore(nb, li);
+  });
+  // preview (プレビュー): the school side builds it, the page polls; the HTML only ever lives in the DOM
+  var PV_TRIES = 18, PV_MS = 10000;
+  function pvMeter(out, j) {
+    var m = j.meter || {}, box = document.createElement('div'); box.className = 'pvmeter';
+    [['文字 ' + m.chars + '/' + m.charMax], ['サイズ ' + m.bytes + '/' + m.byteMax + ' bytes'], ['通知の1行目: ' + (m.alt || '')]].forEach(function (a) {
+      var d = document.createElement('div'); d.textContent = a[0]; box.appendChild(d);
+    });
+    if (m.card === false || m.why) {
+      var w = document.createElement('div'); w.className = 'pvwarn';
+      w.textContent = m.why ? String(m.why) : 'カードにできませんでした（テキストで届きます）'; box.appendChild(w);
+    }
+    out.appendChild(box);
+  }
+  function startPreview(b) {
+    if (!token && !getSess()) { loginUi(); return; }
+    var kind = b.dataset.kind, form = b.closest('form'), pk = b.closest('.pk');
+    var out = pk && pk.querySelector('.prevout'); if (!form || !out) return;
+    var p = collectPrefs(form), timer = null, tries = 0;
+    function fin() { if (timer) { clearTimeout(timer); timer = null; } b.disabled = false; }
+    function bad(j) {
+      if (j.e === 'busy') toast('別のプレビューを作成中です');
+      else if (j.e === 'wait') toast('少し待ってからもう一度（' + (j.sec || '') + '秒）');
+      else if (j.e === 'school') toast('学校側が止まっているようです。しばらくしてから');
+      else if (j.e === 'prefs') toast('設定が正しくありません（' + (j.why || '') + '）');
+      else if (!handleErr(j)) toast('うまくいきませんでした');
+    }
+    function poll() {
+      timer = null;
+      if (!document.body.contains(out)) { fin(); return; }
+      tries++;
+      post('pagepreviewget', { k: conf.k, t: token, s: getSess(), kind: kind, id: id }).then(function (j) {
+        if (!document.body.contains(out)) { fin(); return; }
+        if (j.ok && j.state === 'done') { out.innerHTML = j.html || ''; pvMeter(out, j); fin(); return; }
+        if (j.ok && j.state === 'gone') { out.textContent = '作成できませんでした。もう一度押してください'; fin(); return; }
+        if (j.ok && j.state === 'wait') {
+          if (tries >= PV_TRIES) { out.textContent = '時間がかかっています。あとで「プレビュー」をもう一度'; fin(); return; }
+          timer = setTimeout(poll, PV_MS); return;
+        }
+        out.textContent = ''; bad(j); fin();
+      }).catch(function () { toast('送れませんでした（ネットワーク）'); fin(); });
+    }
+    var id = '';
+    b.disabled = true;
+    out.innerHTML = '<div class="sub">学校側で作成中…（1分ほどかかります）</div>';
+    post('pagepreview', { k: conf.k, t: token, s: getSess(), kind: kind, p: p }).then(function (j) {
+      if (j.ok) { id = j.id; timer = setTimeout(poll, PV_MS); return; }
+      out.textContent = ''; bad(j); fin();
+    }).catch(function () { out.textContent = ''; toast('送れませんでした（ネットワーク）'); fin(); });
+  }
+  $('main').addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('button.prevb');
+    if (b) startPreview(b);
   });
   $('main').addEventListener('submit', function (e) {
     var pf = e.target;
