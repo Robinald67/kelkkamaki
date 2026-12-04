@@ -83,6 +83,16 @@ form.ctl input,form.ctl select{font:inherit;font-size:14px;padding:6px 8px;borde
   'use strict';
   var LS = 'kelkkamaki.conf', TS = 'kelkkamaki.token', SS = 'kelkkamaki.sess', LAST = 'kelkkamaki.last', conf = null, token = '', tab = 'today', TABS = ['today', 'month', 'stats', 'control'], TABK = 'kk_tab', PG_MS = 5000, PG_TRIES = 24, pgTimer = null, data = null, gisReady = false, stale = false;
   var $ = function (id) { return document.getElementById(id); };
+  // LAST = the cached page data with a timestamp; older than 24 h (or without a timestamp) it is deleted and ignored
+  function keepLast(j) { store(LAST, JSON.stringify({ ts: Date.now(), d: j })); }
+  function readLast() {
+    try {
+      var w = JSON.parse(localStorage.getItem(LAST) || 'null');
+      if (w && typeof w.ts === 'number' && Date.now() - w.ts >= 0 && Date.now() - w.ts < 24 * 3600 * 1000 && w.d && w.d.ok) return w.d;
+      if (w) store(LAST, null);
+    } catch (e) { store(LAST, null); }
+    return null;
+  }
   function store(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} }
 
   // link from LINE: #api=<web app address>&k=<private key>&cid=<Google client id>; saved so a home-screen launch without the #hash still works
@@ -169,11 +179,11 @@ form.ctl input,form.ctl select{font:inherit;font-size:14px;padding:6px 8px;borde
     if (!token && !getSess()) { loginUi(); return; }
     $('sub').textContent = '読み込み中…';
     post('pagedata', { k: conf.k, t: token, s: getSess() }).then(function (j) {
-      if (j.ok) { keepSess(j); data = j; stale = false; store(LAST, JSON.stringify(j)); render(); return; }
+      if (j.ok) { keepSess(j); data = j; stale = false; keepLast(j); render(); return; }
       if (!handleErr(j)) msg(['読み込めませんでした', '<span class="sub">少し待ってからもう一度</span>']);
     }).catch(function () {
-      var last = null; try { last = JSON.parse(localStorage.getItem(LAST) || 'null'); } catch (e) {}
-      if (last && last.ok) { data = last; stale = true; render(); } else msg(['読み込めませんでした', '<span class="sub">ネットワークを確認して「更新」</span>']);
+      var last = readLast();
+      if (last) { data = last; stale = true; render(); } else msg(['読み込めませんでした', '<span class="sub">ネットワークを確認して「更新」</span>']);
     });
   }
   // 操作: run a whitelisted command like a LINE message
@@ -198,6 +208,7 @@ form.ctl input,form.ctl select{font:inherit;font-size:14px;padding:6px 8px;borde
   // message settings (設定): send the whole form as one JSON object, or {} to go back to the defaults
   function savePrefs(p) {
     if (!token && !getSess()) { loginUi(); return; }
+    if (['m', 'w', 'e'].some(function (k) { return p[k] && Array.isArray(p[k].days) && !p[k].days.length; })) { toast('曜日を1つ以上選んでください（送らない場合はスイッチをオフに）'); return; }
     toast('送信中…');
     post('pageprefs', { k: conf.k, t: token, s: getSess(), p: p }).then(function (j) {
       if (j.ok) { toast(j.text || '保存しました'); setTimeout(load, 1500); return; }
@@ -213,11 +224,11 @@ form.ctl input,form.ctl select{font:inherit;font-size:14px;padding:6px 8px;borde
       if (key === 'on' || key === 'skipEmpty') { p[k][key] = el.checked ? 1 : 0; return; }
       if (key === 'days') { if (!p[k].days) p[k].days = []; if (el.checked) p[k].days.push(parseInt(el.value, 10)); return; }
       var v = String(el.value || '').trim(); if (!v) return;
-      if (el.type === 'time') { p[k][key] = v; if (n === 'm.cap' && v === el.defaultValue) capDflt = true; return; }
+      if (el.type === 'time') { p[k][key] = v; if (n === 'm.cap' && v === '10:00') capDflt = true; return; }
       var num = parseInt(v, 10); if (isNaN(num)) return;
       if (key.indexOf('lim.') === 0) { if (!p[k].lim) p[k].lim = {}; p[k].lim[key.slice(4)] = num; } else p[k][key] = num;
     });
-    // an untouched cap below a raised floor is left out (the school then defaults it to the floor); a cap the user typed is kept
+    // the built-in default cap (10:00) below a raised floor is left out (the school then defaults it to the floor); any other cap is kept (the server explains if invalid)
     if (capDflt && p.m.floor && p.m.cap < p.m.floor) delete p.m.cap;
     Array.prototype.forEach.call(f.querySelectorAll('ol.secs'), function (ol) {
       var k = ol.dataset.kind; if (!p[k]) return;
@@ -345,8 +356,8 @@ form.ctl input,form.ctl select{font:inherit;font-size:14px;padding:6px 8px;borde
       if (token || getSess()) load(); else loginUi();
     };
     s.onerror = function () {
-      var last = null; try { last = JSON.parse(localStorage.getItem(LAST) || 'null'); } catch (e) {}
-      if (last && last.ok) { data = last; stale = true; render(); } else msg(['Googleのログインを読み込めませんでした', '<span class="sub">ネットワークを確認してください</span>']);
+      var last = readLast();
+      if (last) { data = last; stale = true; render(); } else msg(['Googleのログインを読み込めませんでした', '<span class="sub">ネットワークを確認してください</span>']);
     };
     document.head.appendChild(s);
   }
