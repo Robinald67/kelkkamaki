@@ -1,7 +1,7 @@
 // Kelkkamäki service worker (A41): lets the page open offline from the home screen.
 // Only the page's own files are cached (same address); Google sign-in and the bot's data are never touched here,
 // the page keeps its own last data copy for offline use.
-var CACHE = 'kelkkamaki-shell-v2';
+var CACHE = 'kelkkamaki-shell-v3';
 var SHELL = ['./', 'index.html', 'manifest.json', 'bg.svg', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', function (e) {
