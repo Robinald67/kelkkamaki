@@ -143,7 +143,7 @@ form.ctl input,form.ctl select{font:inherit;font-size:14px;padding:6px 8px;borde
     var tries = 0;
     function poll() {
       pgTimer = null;
-      if (tries >= PG_TRIES) { pgShow('時間がかかっています。LINEの「操作」では結果が出ません。あとで更新してください'); return; }
+      if (tries >= PG_TRIES) { pgShow('時間がかかっています。結果はまだ届いていません。あとで更新してください'); return; }
       tries++;
       post('pageactionget', { k: conf.k, t: token, s: getSess(), id: id }).then(function (j) {
         if (j.ok && j.state === 'wait') { pgTimer = setTimeout(poll, PG_MS); return; }
@@ -205,7 +205,7 @@ form.ctl input,form.ctl select{font:inherit;font-size:14px;padding:6px 8px;borde
     }).catch(function () { toast('送れませんでした（ネットワーク）'); });
   }
   function collectPrefs(f) {
-    var p = { m: {}, w: {}, e: {} };
+    var p = { m: {}, w: {}, e: {} }, capDflt = false;
     Array.prototype.forEach.call(f.elements, function (el) {
       var n = el.name; if (!n) return;
       var a = n.split('.'), k = a[0], key = a.slice(1).join('.');
@@ -213,10 +213,12 @@ form.ctl input,form.ctl select{font:inherit;font-size:14px;padding:6px 8px;borde
       if (key === 'on' || key === 'skipEmpty') { p[k][key] = el.checked ? 1 : 0; return; }
       if (key === 'days') { if (!p[k].days) p[k].days = []; if (el.checked) p[k].days.push(parseInt(el.value, 10)); return; }
       var v = String(el.value || '').trim(); if (!v) return;
-      if (el.type === 'time') { p[k][key] = v; return; }
+      if (el.type === 'time') { p[k][key] = v; if (n === 'm.cap' && v === el.defaultValue) capDflt = true; return; }
       var num = parseInt(v, 10); if (isNaN(num)) return;
       if (key.indexOf('lim.') === 0) { if (!p[k].lim) p[k].lim = {}; p[k].lim[key.slice(4)] = num; } else p[k][key] = num;
     });
+    // an untouched cap below a raised floor is left out (the school then defaults it to the floor); a cap the user typed is kept
+    if (capDflt && p.m.floor && p.m.cap < p.m.floor) delete p.m.cap;
     Array.prototype.forEach.call(f.querySelectorAll('ol.secs'), function (ol) {
       var k = ol.dataset.kind; if (!p[k]) return;
       var order = [], off = [], show = [];
