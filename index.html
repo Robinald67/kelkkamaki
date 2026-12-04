@@ -191,17 +191,19 @@ form.ctl input,form.ctl select{font:inherit;font-size:14px;padding:6px 8px;borde
       var v = String(el.value || '').trim(); if (!v) return;
       if (el.type === 'time') { p[k][key] = v; return; }
       var num = parseInt(v, 10); if (isNaN(num)) return;
-      if (key === 'lim.mail') { p[k].lim = { mail: num }; } else p[k][key] = num;
+      if (key.indexOf('lim.') === 0) { if (!p[k].lim) p[k].lim = {}; p[k].lim[key.slice(4)] = num; } else p[k][key] = num;
     });
     Array.prototype.forEach.call(f.querySelectorAll('ol.secs'), function (ol) {
       var k = ol.dataset.kind; if (!p[k]) return;
-      var order = [], off = [];
+      var order = [], off = [], show = [];
       Array.prototype.forEach.call(ol.querySelectorAll('li[data-id]'), function (li) {
         var id = li.dataset.id; order.push(id);
-        var cb = li.querySelector('input[type=checkbox]'); if (cb && !cb.checked) off.push(id);
+        var cb = li.querySelector('input[type=checkbox]'); if (!cb) return;
+        if (cb.dataset && cb.dataset.dflt === '0') { if (cb.checked) show.push(id); } else if (!cb.checked) off.push(id);
       });
       if (order.length) p[k].order = order;
       if (off.length) p[k].off = off;
+      if (show.length) p[k].show = show;
     });
     return p;
   }
