@@ -40,6 +40,15 @@ button.link{font:inherit;color:var(--sub);background:none;border:0;text-decorati
 .btns{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}
 .cbtn,form.ctl button{font:inherit;font-size:13px;border:0;border-radius:99px;padding:7px 14px;background:#2d4f95;color:#fff;cursor:pointer}
 form.ctl{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0;padding-top:8px;border-top:1px solid var(--line)}
+form.prefs .pk{margin:8px 0;padding-top:8px;border-top:1px solid var(--line)}
+form.prefs label{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 12px;margin:3px 4px 3px 0;border:1px solid var(--line);border-radius:99px;background:var(--field);font-size:14px}
+form.prefs input[type=time],form.prefs input[type=number]{font:inherit;font-size:14px;min-height:40px;padding:4px 8px;border:1px solid var(--line);border-radius:8px;background:var(--field);color:var(--ink);max-width:9em}
+form.prefs ol.secs{list-style:none;margin:6px 0;padding:0}
+form.prefs li{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:40px;padding:2px 0}
+form.prefs li.lock{opacity:.5}
+form.prefs .mv{display:flex;gap:4px;margin-left:auto}
+form.prefs button{font:inherit;font-size:14px;min-height:40px;min-width:40px;border:0;border-radius:99px;padding:6px 14px;background:#2d4f95;color:#fff;cursor:pointer;margin:4px 6px 4px 0}
+form.prefs button.mvb,form.prefs button.prefreset{background:var(--field);color:var(--ink);border:1px solid var(--line)}
 form.ctl input,form.ctl select{font:inherit;font-size:14px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--field);color:var(--ink);min-width:0;flex:1 1 7em}
 .toast{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);max-width:92%;background:#14204a;color:#fff;padding:10px 14px;border-radius:12px;font-size:13px;white-space:pre-line;box-shadow:0 4px 14px rgba(0,0,0,.3)}
 .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;text-align:center}
@@ -152,7 +161,55 @@ form.ctl input,form.ctl select{font:inherit;font-size:14px;padding:6px 8px;borde
     if (b.dataset.confirm && !window.confirm(b.dataset.confirm)) return;
     act(b.dataset.cmd);
   });
+  // message settings (設定): send the whole form as one JSON object, or {} to go back to the defaults
+  function savePrefs(p) {
+    if (!token && !getSess()) { loginUi(); return; }
+    toast('送信中…');
+    post('pageprefs', { k: conf.k, t: token, s: getSess(), p: p }).then(function (j) {
+      if (j.ok) { toast(j.text || '保存しました'); setTimeout(load, 1500); return; }
+      if (j.e === 'prefs') toast('設定が正しくありません（' + (j.why || '') + '）'); else if (!handleErr(j)) toast('うまくいきませんでした');
+    }).catch(function () { toast('送れませんでした（ネットワーク）'); });
+  }
+  function collectPrefs(f) {
+    var p = { m: {}, w: {}, e: {} };
+    Array.prototype.forEach.call(f.elements, function (el) {
+      var n = el.name; if (!n) return;
+      var a = n.split('.'), k = a[0], key = a.slice(1).join('.');
+      if (!p[k] || !key) return;
+      if (key === 'on' || key === 'skipEmpty') { p[k][key] = el.checked ? 1 : 0; return; }
+      if (key === 'days') { if (!p[k].days) p[k].days = []; if (el.checked) p[k].days.push(parseInt(el.value, 10)); return; }
+      var v = String(el.value || '').trim(); if (!v) return;
+      if (el.type === 'time') { p[k][key] = v; return; }
+      var num = parseInt(v, 10); if (isNaN(num)) return;
+      if (key === 'lim.mail') { p[k].lim = { mail: num }; } else p[k][key] = num;
+    });
+    Array.prototype.forEach.call(f.querySelectorAll('ol.secs'), function (ol) {
+      var k = ol.dataset.kind; if (!p[k]) return;
+      var order = [], off = [];
+      Array.prototype.forEach.call(ol.querySelectorAll('li[data-id]'), function (li) {
+        var id = li.dataset.id; order.push(id);
+        var cb = li.querySelector('input[type=checkbox]'); if (cb && !cb.checked) off.push(id);
+      });
+      if (order.length) p[k].order = order;
+      if (off.length) p[k].off = off;
+    });
+    return p;
+  }
+  $('main').addEventListener('click', function (e) {
+    var t = e.target.closest ? e.target : null; if (!t) return;
+    var r = t.closest('button.prefreset');
+    if (r) { if (window.confirm('初期設定に戻しますか？')) savePrefs({}); return; }
+    var b = t.closest('button.mvb'); if (!b) return;
+    var li = b.closest('li.sec'); if (!li) return;
+    var d = parseInt(b.dataset.d, 10) < 0 ? -1 : 1;
+    var nb = d < 0 ? li.previousElementSibling : li.nextElementSibling;
+    if (!nb || !nb.classList.contains('sec') || nb.classList.contains('fixed') || nb.classList.contains('lock') || !nb.dataset.id) return;
+    if (li.classList.contains('fixed') || li.classList.contains('lock')) return;
+    if (d < 0) li.parentNode.insertBefore(li, nb); else li.parentNode.insertBefore(nb, li);
+  });
   $('main').addEventListener('submit', function (e) {
+    var pf = e.target;
+    if (pf && pf.dataset && pf.dataset.prefs) { e.preventDefault(); savePrefs(collectPrefs(pf)); return; }
     var f = e.target; if (!f.dataset || !f.dataset.tpl) return;
     e.preventDefault();
     var cmd = f.dataset.tpl.replace(/\{(\w+)\}/g, function (m, n) {
