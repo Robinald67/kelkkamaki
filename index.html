@@ -208,6 +208,9 @@ form.ctl input,form.ctl select{font:inherit;font-size:14px;padding:6px 8px;borde
   // message settings (設定): send the whole form as one JSON object, or {} to go back to the defaults
   function savePrefs(p) {
     if (!token && !getSess()) { loginUi(); return; }
+    if (p.badNum) { toast('数字は整数で入力してください'); return; }
+    // a switched-off kind needs no days (the server rejects an empty list, so the key is left out)
+    ['m', 'w', 'e'].forEach(function (k) { if (p[k] && p[k].on === 0 && Array.isArray(p[k].days) && !p[k].days.length) delete p[k].days; });
     if (['m', 'w', 'e'].some(function (k) { return p[k] && Array.isArray(p[k].days) && !p[k].days.length; })) { toast('曜日を1つ以上選んでください（送らない場合はスイッチをオフに）'); return; }
     toast('送信中…');
     post('pageprefs', { k: conf.k, t: token, s: getSess(), p: p }).then(function (j) {
@@ -225,7 +228,8 @@ form.ctl input,form.ctl select{font:inherit;font-size:14px;padding:6px 8px;borde
       if (key === 'days') { if (!p[k].days) p[k].days = []; if (el.checked) p[k].days.push(parseInt(el.value, 10)); return; }
       var v = String(el.value || '').trim(); if (!v) return;
       if (el.type === 'time') { p[k][key] = v; if (n === 'm.cap' && v === '10:00') capDflt = true; return; }
-      var num = parseInt(v, 10); if (isNaN(num)) return;
+      if (!/^\d+$/.test(v)) { Object.defineProperty(p, 'badNum', { value: true, enumerable: false, configurable: true }); return; }
+      var num = parseInt(v, 10);
       if (key.indexOf('lim.') === 0) { if (!p[k].lim) p[k].lim = {}; p[k].lim[key.slice(4)] = num; } else p[k][key] = num;
     });
     // the built-in default cap (10:00) below a raised floor is left out (the school then defaults it to the floor); any other cap is kept (the server explains if invalid)
